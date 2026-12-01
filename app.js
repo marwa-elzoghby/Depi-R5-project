@@ -213,12 +213,20 @@ async function loadActivities() {
 }
 async function loadTeamMembers() {
     const data = await apiRequest("/team-members");
-
-    TEAM_MEMBERS = Array.isArray(data)
+    const members = Array.isArray(data)
         ? data
         : data?.items || data?.Items || [];
 
-    console.log("Team members loaded:", TEAM_MEMBERS.length);
+    TEAM_MEMBERS = members.map(member => ({
+        ...member,
+        id: member.memberId || member.id,
+        memberId: member.memberId || member.id,
+        name: member.name || member.email
+    }));
+
+    populateAssignees();
+
+    console.log("Team members:", TEAM_MEMBERS);
 }
 
 async function refreshData() {
@@ -440,20 +448,18 @@ document.querySelectorAll("[data-go]").forEach(button => {
 // TASK MODAL
 
 
-function populateAssignees(selectedId = "") {
-    $("taskAssignee").innerHTML = TEAM_MEMBERS.map(member => `
-        <option value="${escapeHTML(member.id)}">
-            ${escapeHTML(member.name)}
-        </option>
-    `).join("");
+function populateAssignees() {
+    const select = $("taskAssignee");
+    if (!select) return;
 
-    const loggedInMember = getLoggedInMember();
+    select.innerHTML = `<option value="">Select team member</option>`;
 
-    const defaultId = selectedId || loggedInMember?.id || "";
-
-    if (defaultId) {
-        $("taskAssignee").value = defaultId;
-    }
+    TEAM_MEMBERS.forEach(member => {
+        const option = document.createElement("option");
+        option.value = member.memberId || member.id;
+        option.textContent = member.name || member.email;
+        select.appendChild(option);
+    });
 }
 
 
@@ -494,31 +500,46 @@ $("taskModal").addEventListener("click", event => {
 // CREATE / UPDATE
 
 
+
 $("taskForm").addEventListener("submit", async event => {
     event.preventDefault();
 
     const id = $("taskId").value;
-    const existingTask = tasks.find(task => task.id === id);
 
-    const selectedMember = TEAM_MEMBERS.find(
-        member => member.id === $("taskAssignee").value
+    // Get selected team member
+    const assigneeValue = String($("taskAssignee").value || "").trim();
+
+    const selectedMember = TEAM_MEMBERS.find(member =>
+        String(member.memberId || member.id || "").trim() === assigneeValue
     );
 
     if (!selectedMember) {
+        console.error("Invalid assignee selection:", {
+            selectedValue: assigneeValue,
+            availableMembers: TEAM_MEMBERS
+        });
+
         alert("Please select a valid team member.");
         return;
     }
+
+    const assigneeId = String(
+        selectedMember.memberId || selectedMember.id
+    );
 
     const body = {
         title: $("taskTitle").value.trim(),
         description: $("taskDescription").value.trim(),
         priority: $("taskPriority").value,
         status: $("taskStatus").value,
-        assigneeId: selectedMember.id,
-        assigneeName: selectedMember.name
+        assigneeId: assigneeId,
+        assigneeName: selectedMember.name || selectedMember.email
     };
 
-    if (!body.title) return;
+    if (!body.title) {
+        alert("Please enter a task title.");
+        return;
+    }
 
     const button = $("taskForm").querySelector('button[type="submit"]');
     button.disabled = true;
@@ -528,14 +549,7 @@ $("taskForm").addEventListener("submit", async event => {
             await apiRequest(
                 `/work-items/${encodeURIComponent(id)}`,
                 "PATCH",
-                {
-                    title: body.title,
-                    description: body.description,
-                    priority: body.priority,
-                    status: body.status,
-                    assigneeId: body.assigneeId,
-                    assigneeName: body.assigneeName
-                }
+                body
             );
         } else {
             await apiRequest("/work-items", "POST", body);
@@ -545,12 +559,13 @@ $("taskForm").addEventListener("submit", async event => {
         await refreshData();
 
     } catch (error) {
-        console.error(error);
+        console.error("Task save error:", error);
         alert(error.message);
     } finally {
         button.disabled = false;
     }
 });
+
 
 
 // EDIT / DELETE
