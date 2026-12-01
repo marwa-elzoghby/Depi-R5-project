@@ -25,6 +25,50 @@ let currentUser = null;
 let tasks = [];
 let activities = [];
 
+const TEAM_MEMBERS = [
+    {
+        email: "marwaelzoghby2@gmail.com",
+        name: "Marwa",
+        id: "54e83448-8081-70fd-4472-ead04a07904e"
+    },
+    {
+        email: "omarmohsen8@gmail.com",
+        name: "Omar",
+        id: "b458a438-3081-7099-ce2a-83b399c99444"
+    },
+    {
+        email: "Nadineamrsf@gmail.com",
+        name: "Nadine",
+        id: "a4b844c8-a051-70d2-2f32-4a1d7a7ca074"
+    },
+    {
+        email: "ziadaibrahim74@gmail.com",
+        name: "Ziad",
+        id: "a4f8a4d8-d081-70a1-025b-d83b2727fbcd"
+    },
+    {
+        email: "Dbahy15381@gmail.com",
+        name: "Dina",
+        id: "a4987478-7021-7088-1b56-10b74f8e2211"
+    },
+    {
+        email: "haneenmosadd2003@gmail.com",
+        name: "Haneen",
+        id: "64489468-f061-7017-2282-b4faf0e1a477"
+    }
+];
+
+function getLoggedInMember() {
+    const sessionPayload = currentUser?.payload;
+
+    const email = sessionPayload?.email?.toLowerCase();
+
+    return TEAM_MEMBERS.find(
+        member => member.email.toLowerCase() === email
+    );
+}
+
+
 function escapeHTML(value) {
     return String(value ?? "").replace(/[&<>"']/g, c => ({
         "&": "&amp;",
@@ -35,12 +79,17 @@ function escapeHTML(value) {
     })[c]);
 }
 
+
 function normalizeTask(task) {
+    const member = TEAM_MEMBERS.find(
+        m => m.id === task.assigneeId
+    );
+
     return {
         id: task.taskId,
         title: task.title || "",
         description: task.description || "",
-        assignee: task.assigneeName || task.assigneeId || "",
+        assignee: task.assigneeName || member?.name || "Unassigned",
         assigneeId: task.assigneeId || "",
         priority: task.priority || "Medium",
         status: task.status || "Pending",
@@ -48,6 +97,7 @@ function normalizeTask(task) {
         updatedAt: task.updatedAt || ""
     };
 }
+
 
 async function getToken() {
     const session = await fetchAuthSession();
@@ -409,26 +459,23 @@ document.querySelectorAll("[data-go]").forEach(button => {
 
 // TASK MODAL
 
-function populateAssignees(selected = "") {
-    const names = new Set(
-        tasks.map(task => task.assignee).filter(Boolean)
-    );
 
-    const currentName =
-        currentUser?.username || "Current User";
-
-    names.add(currentName);
-
-    $("taskAssignee").innerHTML = [...names].map(name => `
-        <option value="${escapeHTML(name)}">
-            ${escapeHTML(name)}
+function populateAssignees(selectedId = "") {
+    $("taskAssignee").innerHTML = TEAM_MEMBERS.map(member => `
+        <option value="${escapeHTML(member.id)}">
+            ${escapeHTML(member.name)}
         </option>
     `).join("");
 
-    if (selected && names.has(selected)) {
-        $("taskAssignee").value = selected;
+    const loggedInMember = getLoggedInMember();
+
+    const defaultId = selectedId || loggedInMember?.id || "";
+
+    if (defaultId) {
+        $("taskAssignee").value = defaultId;
     }
 }
+
 
 function openTaskModal(task = null) {
     $("taskForm").reset();
@@ -439,8 +486,7 @@ function openTaskModal(task = null) {
         ? "Edit Task"
         : "Create New Task";
 
-    populateAssignees(task?.assignee || "");
-
+    populateAssignees(task?.assigneeId || getLoggedInMember()?.id || "");
     if (task) {
         $("taskTitle").value = task.title;
         $("taskDescription").value = task.description;
@@ -467,26 +513,29 @@ $("taskModal").addEventListener("click", event => {
 
 // CREATE / UPDATE
 
+
 $("taskForm").addEventListener("submit", async event => {
     event.preventDefault();
 
     const id = $("taskId").value;
-
     const existingTask = tasks.find(task => task.id === id);
 
-    const session = await fetchAuthSession();
-    const payload = session.tokens?.idToken?.payload || {};
+    const selectedMember = TEAM_MEMBERS.find(
+        member => member.id === $("taskAssignee").value
+    );
 
-    const assigneeName =
-        $("taskAssignee").value || payload.email || currentUser.username;
+    if (!selectedMember) {
+        alert("Please select a valid team member.");
+        return;
+    }
 
     const body = {
         title: $("taskTitle").value.trim(),
         description: $("taskDescription").value.trim(),
         priority: $("taskPriority").value,
         status: $("taskStatus").value,
-        assigneeId: existingTask?.assigneeId || currentUser.userId,
-        assigneeName
+        assigneeId: selectedMember.id,
+        assigneeName: selectedMember.name
     };
 
     if (!body.title) return;
@@ -503,7 +552,9 @@ $("taskForm").addEventListener("submit", async event => {
                     title: body.title,
                     description: body.description,
                     priority: body.priority,
-                    status: body.status
+                    status: body.status,
+                    assigneeId: body.assigneeId,
+                    assigneeName: body.assigneeName
                 }
             );
         } else {
@@ -520,6 +571,7 @@ $("taskForm").addEventListener("submit", async event => {
         button.disabled = false;
     }
 });
+
 
 // EDIT / DELETE
 
@@ -580,3 +632,21 @@ $("logoutBtn").addEventListener("click", async () => {
 $("loginForm").addEventListener("submit", handleLogin);
 
 renderVersion();
+
+async function restoreSession() {
+    try {
+        const session = await fetchAuthSession();
+
+        if (session.tokens?.idToken) {
+            await loadApplication();
+            return;
+        }
+    } catch (error) {
+        console.error("Session restoration failed:", error);
+    }
+
+    $("loginScreen").classList.remove("hidden");
+    $("app").classList.add("hidden");
+}
+
+restoreSession();
