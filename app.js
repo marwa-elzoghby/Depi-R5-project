@@ -23,10 +23,6 @@ Amplify.configure({
 
 let currentUser = null;
 let tasks = [];
-
-let users = [];
-let currentUserName = "";
-
 let activities = [];
 
 function escapeHTML(value) {
@@ -167,7 +163,6 @@ async function loadApplication() {
     const payload = session.tokens?.idToken?.payload || {};
 
     const email = payload.email || currentUser.username;
-    currentUserName = payload.name || email;
 
     $("pageTitle").textContent = "Dashboard Overview";
 
@@ -199,22 +194,11 @@ async function loadActivities() {
         : data?.items || data?.Items || [];
 }
 
-async function loadUsers() {
-    try {
-        const data = await apiRequest("/users");
-        users = Array.isArray(data) ? data : data?.items || [];
-    } catch (error) {
-        console.warn("Could not load users:", error);
-        users = [];
-    }
-}
-
 async function refreshData() {
     try {
         await Promise.all([
             loadTasks(),
-            loadActivities(),
-            loadUsers()
+            loadActivities()
         ]);
 
         renderAll();
@@ -309,45 +293,24 @@ function renderTasks() {
 function renderTeam() {
     const members = new Map();
 
-    // 1) كل اليوزرز من Cognito (حتى لو معندهمش تاسكات)
-    users.forEach(user => {
-        members.set(user.id, {
-            name: user.name || user.email || "Unknown",
-            assigned: 0,
-            completed: 0
-        });
-    });
-
-    // 2) احسبي التاسكات على كل يوزر
     tasks.forEach(task => {
-        const key = task.assigneeId || task.assignee || "unassigned";
+        const name = task.assignee || "Unassigned";
 
-        if (!members.has(key)) {
-            members.set(key, {
-                name: task.assignee || "Unassigned",
+        if (!members.has(name)) {
+            members.set(name, {
+                name,
                 assigned: 0,
                 completed: 0
             });
         }
 
-        const member = members.get(key);
+        const member = members.get(name);
         member.assigned++;
 
         if (task.status === "Completed") {
             member.completed++;
         }
     });
-
-    $("teamGrid").innerHTML = [...members.values()].map(member => `
-        <div class="team-card">
-            <div class="team-avatar">${escapeHTML(member.name.charAt(0).toUpperCase())}</div>
-            <h3>${escapeHTML(member.name)}</h3>
-            <p>Team Member</p>
-            <p>${member.assigned} Assigned Tasks</p>
-            <p class="green">${member.completed} Completed</p>
-        </div>
-    `).join("") || "<p>No team members available.</p>";
-}
 
     $("teamGrid").innerHTML = [...members.values()].map(member => `
         <div class="team-card">
@@ -403,16 +366,6 @@ function renderAll() {
     renderActivity();
 }
 
-// استرجاع الـ session عند التحميل / الريفرش
-(async () => {
-    try {
-        await getCurrentUser();
-        await loadApplication();
-    } catch {
-        // مفيش session، يفضل على شاشة اللوجن
-    }
-})();
-
 // NAVIGATION
 
 const sections = {
@@ -456,18 +409,25 @@ document.querySelectorAll("[data-go]").forEach(button => {
 
 // TASK MODAL
 
-function populateAssignees(selectedId = "") {
-    const list = users.length
-        ? users
-        : [{ id: currentUser.userId, name: currentUserName }];
+function populateAssignees(selected = "") {
+    const names = new Set(
+        tasks.map(task => task.assignee).filter(Boolean)
+    );
 
-    $("taskAssignee").innerHTML = list.map(u => `
-        <option value="${escapeHTML(u.id)}">
-            ${escapeHTML(u.name || u.email)}
+    const currentName =
+        currentUser?.username || "Current User";
+
+    names.add(currentName);
+
+    $("taskAssignee").innerHTML = [...names].map(name => `
+        <option value="${escapeHTML(name)}">
+            ${escapeHTML(name)}
         </option>
     `).join("");
 
-    $("taskAssignee").value = selectedId || currentUser.userId;
+    if (selected && names.has(selected)) {
+        $("taskAssignee").value = selected;
+    }
 }
 
 function openTaskModal(task = null) {
@@ -479,7 +439,7 @@ function openTaskModal(task = null) {
         ? "Edit Task"
         : "Create New Task";
 
-    populateAssignees(task?.assigneeId || "");
+    populateAssignees(task?.assignee || "");
 
     if (task) {
         $("taskTitle").value = task.title;
@@ -514,18 +474,20 @@ $("taskForm").addEventListener("submit", async event => {
 
     const existingTask = tasks.find(task => task.id === id);
 
-    const select = $("taskAssignee");
-    const assigneeId = select.value;
-    const assigneeName = select.options[select.selectedIndex]?.text.trim();
+    const session = await fetchAuthSession();
+    const payload = session.tokens?.idToken?.payload || {};
+
+    const assigneeName =
+        $("taskAssignee").value || payload.email || currentUser.username;
 
     const body = {
         title: $("taskTitle").value.trim(),
         description: $("taskDescription").value.trim(),
         priority: $("taskPriority").value,
         status: $("taskStatus").value,
-        assigneeId,
+        assigneeId: existingTask?.assigneeId || currentUser.userId,
         assigneeName
-        };
+    };
 
     if (!body.title) return;
 
