@@ -25,46 +25,13 @@ let currentUser = null;
 let tasks = [];
 let activities = [];
 
-const TEAM_MEMBERS = [
-    {
-        email: "marwaelzoghby2@gmail.com",
-        name: "Marwa",
-        id: "54e83448-8081-70fd-4472-ead04a07904e"
-    },
-    {
-        email: "omarmohsen8@gmail.com",
-        name: "Omar",
-        id: "b458a438-3081-7099-ce2a-83b399c99444"
-    },
-    {
-        email: "Nadineamrsf@gmail.com",
-        name: "Nadine",
-        id: "a4b844c8-a051-70d2-2f32-4a1d7a7ca074"
-    },
-    {
-        email: "ziadaibrahim74@gmail.com",
-        name: "Ziad",
-        id: "a4f8a4d8-d081-70a1-025b-d83b2727fbcd"
-    },
-    {
-        email: "Dbahy15381@gmail.com",
-        name: "Dina",
-        id: "a4987478-7021-7088-1b56-10b74f8e2211"
-    },
-    {
-        email: "haneenmosadd2003@gmail.com",
-        name: "Haneen",
-        id: "64489468-f061-7017-2282-b4faf0e1a477"
-    }
-];
+let TEAM_MEMBERS = [];
+
+let loggedInEmail = "";
 
 function getLoggedInMember() {
-    const sessionPayload = currentUser?.payload;
-
-    const email = sessionPayload?.email?.toLowerCase();
-
     return TEAM_MEMBERS.find(
-        member => member.email.toLowerCase() === email
+        member => member.email?.toLowerCase() === loggedInEmail
     );
 }
 
@@ -211,6 +178,7 @@ async function loadApplication() {
 
     const session = await fetchAuthSession();
     const payload = session.tokens?.idToken?.payload || {};
+    loggedInEmail = (payload.email || "").toLowerCase();
 
     const email = payload.email || currentUser.username;
 
@@ -243,10 +211,20 @@ async function loadActivities() {
         ? data
         : data?.items || data?.Items || [];
 }
+async function loadTeamMembers() {
+    const data = await apiRequest("/team-members");
+
+    TEAM_MEMBERS = Array.isArray(data)
+        ? data
+        : data?.items || data?.Items || [];
+
+    console.log("Team members loaded:", TEAM_MEMBERS.length);
+}
 
 async function refreshData() {
     try {
         await Promise.all([
+            loadTeamMembers(),
             loadTasks(),
             loadActivities()
         ]);
@@ -340,38 +318,40 @@ function renderTasks() {
     `).join("") || "<p>No tasks available.</p>";
 }
 
+
 function renderTeam() {
-    const members = new Map();
+    $("teamGrid").innerHTML = TEAM_MEMBERS.map(member => {
+        const memberTasks = tasks.filter(task =>
+            task.assigneeId === member.id
+        );
 
-    tasks.forEach(task => {
-        const name = task.assignee || "Unassigned";
+        const assigned = memberTasks.length;
 
-        if (!members.has(name)) {
-            members.set(name, {
-                name,
-                assigned: 0,
-                completed: 0
-            });
-        }
+        const completed = memberTasks.filter(
+            task => task.status === "Completed"
+        ).length;
 
-        const member = members.get(name);
-        member.assigned++;
+        return `
+            <div class="team-card">
+                <div class="team-avatar">
+                    ${escapeHTML(member.name.charAt(0).toUpperCase())}
+                </div>
 
-        if (task.status === "Completed") {
-            member.completed++;
-        }
-    });
+                <h3>${escapeHTML(member.name)}</h3>
 
-    $("teamGrid").innerHTML = [...members.values()].map(member => `
-        <div class="team-card">
-            <div class="team-avatar">${escapeHTML(member.name.charAt(0))}</div>
-            <h3>${escapeHTML(member.name)}</h3>
-            <p>Team Member</p>
-            <p>${member.assigned} Assigned Tasks</p>
-            <p class="green">${member.completed} Completed</p>
-        </div>
-    `).join("") || "<p>No team assignments available.</p>";
+                <p>Team Member</p>
+
+                <p>${assigned} Assigned Tasks</p>
+
+                <p class="green">${completed} Completed</p>
+            </div>
+        `;
+    }).join("");
 }
+
+
+    
+
 
 // ACTIVITY
 
